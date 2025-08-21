@@ -1,0 +1,266 @@
+// datasource and generator
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Organization {
+  id         String   @id @default(cuid())
+  name       String
+  industry   String?
+  size       String?
+  country    String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  
+  users                User[]
+  facilities           Facility[]
+  dataSources          DataSource[]
+  esgDataPoints        EsgDataPoint[]
+  reports              Report[]
+  complianceChecks     ComplianceCheck[]
+  stakeholders         Stakeholder[]
+  stakeholderFeedbacks StakeholderFeedback[]
+  auditLogs            AuditLog[]
+}
+
+model User {
+  id         String   @id @default(cuid())
+  orgId      String
+  email      String   @unique
+  password   String   // Add password field for authentication
+  role       String
+  permissions String? // Store JSON as string, parse in application
+  firstName  String?
+  lastName   String?
+  isActive   Boolean  @default(true)
+  lastLogin  DateTime?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  organization Organization @relation(fields: [orgId], references: [id])
+  auditLogs    AuditLog[]
+}
+
+model EsgCategory {
+  id          String        @id @default(cuid())
+  name        String
+  description String?
+  framework   String?
+  parentId    String?
+  sortOrder   Int?
+  isActive    Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  parent      EsgCategory?  @relation("CategoryToChildren", fields: [parentId], references: [id])
+  children    EsgCategory[] @relation("CategoryToChildren")
+  metrics     EsgMetric[]
+}
+
+model EsgMetric {
+  id                 String      @id @default(cuid())
+  categoryId         String
+  name               String
+  unit               String?
+  calculationMethod  String?
+  targetType         String?
+  description        String?
+  dataType           String?     // numeric, percentage, text, boolean
+  isRequired         Boolean     @default(false)
+  isActive           Boolean     @default(true)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  category           EsgCategory @relation(fields: [categoryId], references: [id])
+  esgDataPoints     EsgDataPoint[]
+}
+
+model DataSource {
+  id              String   @id @default(cuid())
+  orgId           String
+  name            String
+  type            String   // excel, csv, api, manual, erp, hr, financial
+  connectionConfig String? // Store JSON as string, parse in application
+  status          String   @default("inactive") // active, inactive, error
+  lastSync        DateTime?
+  nextSync        DateTime?
+  syncFrequency   String?  // daily, weekly, monthly, quarterly
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization    Organization @relation(fields: [orgId], references: [id])
+  dataConnections DataConnection[]
+  esgDataPoints  EsgDataPoint[]
+}
+
+model DataConnection {
+  id         String   @id @default(cuid())
+  sourceId   String
+  lastSync   DateTime?
+  nextSync   DateTime?
+  syncStatus String   @default("pending") // pending, in_progress, completed, failed
+  syncLog    String? // Store JSON as string, parse in application
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  dataSource DataSource @relation(fields: [sourceId], references: [id])
+}
+
+model Facility {
+  id          String   @id @default(cuid())
+  orgId       String
+  name        String
+  type        String?  // office, factory, warehouse, retail, etc.
+  location    String?
+  coordinates String?    // {lat: number, lng: number}
+  address     String?
+  country     String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  organization Organization @relation(fields: [orgId], references: [id])
+  esgDataPoints EsgDataPoint[]
+}
+
+model EsgDataPoint {
+  id              String   @id @default(cuid())
+  orgId           String
+  metricId        String
+  sourceId        String?
+  facilityId      String?
+  value           String     // Store as JSON to handle different data types
+  unit            String?
+  reportingPeriod String   // e.g., "2024-Q1", "2024-01", "2024"
+  dataQuality     String?  // high, medium, low
+  isVerified      Boolean  @default(false)
+  verifiedBy      String?
+  verifiedAt      DateTime?
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization    Organization @relation(fields: [orgId], references: [id])
+  metric          EsgMetric   @relation(fields: [metricId], references: [id])
+  dataSource      DataSource? @relation(fields: [sourceId], references: [id])
+  facility       Facility?    @relation(fields: [facilityId], references: [id])
+
+  @@unique([orgId, metricId, reportingPeriod, facilityId])
+}
+
+model ReportTemplate {
+  id           String   @id @default(cuid())
+  name         String
+  framework    String?  // CSRD, ISSB, GRI, SASB, etc.
+  sections     String     // Template structure and sections
+  designConfig String?    // Design preferences and branding
+  isActive     Boolean  @default(true)
+  isPublic     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  reports      Report[]
+}
+
+model Report {
+  id           String   @id @default(cuid())
+  orgId        String
+  templateId   String
+  title        String
+  status       String   @default("draft") // draft, in_review, approved, published
+  content      String?    // Report content and data
+  metadata     String?    // Additional report metadata
+  publishedAt  DateTime?
+  createdBy    String?
+  approvedBy   String?
+  approvedAt   DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  organization   Organization    @relation(fields: [orgId], references: [id])
+  template      ReportTemplate  @relation(fields: [templateId], references: [id])
+  feedbacks     StakeholderFeedback[]
+}
+
+model ComplianceFramework {
+  id          String   @id @default(cuid())
+  name        String   // CSRD, ISSB, GRI, SASB, etc.
+  version     String?
+  description String?
+  requirements String?   // Framework requirements and criteria
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  complianceChecks ComplianceCheck[]
+}
+
+model ComplianceCheck {
+  id          String   @id @default(cuid())
+  orgId       String
+  frameworkId String
+  status      String   @default("pending") // pending, compliant, non_compliant, partial
+  score       Float?
+  details     String?    // Detailed compliance results
+  checkedAt   DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  organization Organization        @relation(fields: [orgId], references: [id])
+  framework   ComplianceFramework @relation(fields: [frameworkId], references: [id])
+}
+
+model Stakeholder {
+  id          String   @id @default(cuid())
+  orgId       String
+  name        String
+  type        String   // investor, customer, employee, community, regulator
+  email       String?
+  phone       String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  organization Organization @relation(fields: [orgId], references: [id])
+  feedbacks   StakeholderFeedback[]
+}
+
+model StakeholderFeedback {
+  id           String   @id @default(cuid())
+  orgId        String
+  stakeholderId String?
+  reportId     String?
+  feedback     String
+  rating       Int?     // 1-5 scale
+  category     String?  // general, content, design, compliance
+  isPublic     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  organization Organization        @relation(fields: [orgId], references: [id])
+  stakeholder Stakeholder?        @relation(fields: [stakeholderId], references: [id])
+  report      Report?             @relation(fields: [reportId], references: [id])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  orgId     String?
+  userId    String?
+  action    String   // create, update, delete, view, export
+  resource  String   // table or resource name
+  resourceId String?
+  details   String?    // Additional action details
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  organization Organization? @relation(fields: [orgId], references: [id])
+  user        User?         @relation(fields: [userId], references: [id])
+}
+
+
